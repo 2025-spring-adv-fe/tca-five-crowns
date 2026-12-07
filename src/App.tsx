@@ -22,6 +22,7 @@ import {
   getGamesPlayedTrendChartData,
   getScoreDistributionData,
   getAvgScoreLeaderboard,
+  getWinStreakLeaderboard,
 } from './GameResults';
 import localforage from 'localforage';
 
@@ -425,6 +426,9 @@ const App = () => {
                 <Home
                   leaderboardData={
                     getLeaderboard(filteredGameResults)
+                  }
+                  winStreakLeaderboardData={
+                    getWinStreakLeaderboard(gameResults)
                   }
                   setTitle={setTitle}
                   generalFacts={

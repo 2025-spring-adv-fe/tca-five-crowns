@@ -2,6 +2,7 @@ import { durationFormatter } from "human-readable";
 import { z } from "zod";
 
 const RESULT_ONLY_GAME_HEURISTIC_IN_MILLISECONDS = 5 * 60 * 1000;
+export const MIN_WIN_STREAK_LENGTH = 1;
 
 const formatGameDuration = durationFormatter<string>();
 
@@ -99,6 +100,13 @@ export interface LowestScoreAllTimeData {
     score: number;
     playersWithDates: string[];
 };
+
+export interface WinStreakLeaderboardEntry {
+    player: string;
+    longest: GameResult[];
+    longestEndedBy?: GameResult;
+    current: GameResult[];
+}
 
 export const getHighestSingleHandScoreLeaderboard = (
     results: GameResult[]
@@ -239,6 +247,55 @@ export const getLeaderboard = (results: GameResult[]): RankedLeaderboardEntry[] 
             ) 
         )
     ;
+
+export const getWinStreakLeaderboard = (
+    results: GameResult[],
+    minimumLength = MIN_WIN_STREAK_LENGTH,
+): WinStreakLeaderboardEntry[] => {
+    const chronologicalResults = results
+        .map((game, index) => ({ game, index }))
+        .sort(
+            (a, b) => Date.parse(a.game.end) - Date.parse(b.game.end)
+                || a.index - b.index
+        )
+        .map(({ game }) => game)
+    ;
+
+    return getPreviousPlayers(results)
+        .map((player) => {
+            let current: GameResult[] = [];
+            let longest: GameResult[] = [];
+            let longestEndedBy: GameResult | undefined;
+
+            chronologicalResults
+                .filter((game) => game.players.includes(player))
+                .forEach((game) => {
+                    if (game.winner === player) {
+                        current.push(game);
+                        return;
+                    }
+
+                    if (current.length >= longest.length) {
+                        longest = current;
+                        longestEndedBy = game;
+                    }
+                    current = [];
+                });
+
+            if (current.length >= longest.length) {
+                longest = current;
+                longestEndedBy = undefined;
+            }
+
+            return { player, longest, longestEndedBy, current };
+        })
+        .filter((entry) => entry.longest.length >= minimumLength)
+        .sort((a, b) => b.longest.length - a.longest.length
+            || b.current.length - a.current.length
+            || a.player.localeCompare(b.player)
+        )
+    ;
+};
 
 export const getGeneralFacts = (results: GameResult[]): GeneralFacts => {
 	if (results.length === 0) {

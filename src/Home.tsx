@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router";
-import { GameResult, GeneralFacts, LowestScoreAllTimeData, RankedGoOutsLeaderboardEntry, RankedHighestSingleHandScoreLeaderboardEntry, RankedLeaderboardEntry, validateGameResult } from "./GameResults";
+import { GameResult, GeneralFacts, LowestScoreAllTimeData, RankedGoOutsLeaderboardEntry, RankedHighestSingleHandScoreLeaderboardEntry, RankedLeaderboardEntry, MIN_WIN_STREAK_LENGTH, WinStreakLeaderboardEntry, getGameHistoryData, validateGameResult } from "./GameResults";
 import { useEffect, useRef, useState } from "react";
 import copyTextToClipboard from 'copy-text-to-clipboard';
 import { Bar, Line } from 'react-chartjs-2';
@@ -22,6 +22,7 @@ export const AppTitle = "5 👑 Companion";
 
 interface HomeProps {
     leaderboardData: RankedLeaderboardEntry[];
+    winStreakLeaderboardData: WinStreakLeaderboardEntry[];
     setTitle: (t: string) => void;
     generalFacts: GeneralFacts;
     goOutsLeaderboardData: RankedGoOutsLeaderboardEntry[];
@@ -40,6 +41,7 @@ interface HomeProps {
 
 export const Home: React.FC<HomeProps> = ({
     leaderboardData
+    , winStreakLeaderboardData
     , setTitle
     , generalFacts
     , goOutsLeaderboardData
@@ -59,8 +61,28 @@ export const Home: React.FC<HomeProps> = ({
     const [showCopyPasteButtons, setShowCopyPasteButtons] = useState(false);
     const copiedModalRef = useRef<HTMLDialogElement | null>(null);
     const pasteModalRef = useRef<HTMLDialogElement | null>(null);
+    const winStreakModalRef = useRef<HTMLDialogElement | null>(null);
     const [clickedPlayer, setClickedPlayer] = useState<string | null>(null);
     const [highlightedPlayer, setHighlightedPlayer] = useState<string | null>(null);
+    const [selectedWinStreak, setSelectedWinStreak] = useState<{
+        player: string;
+        type: "longest" | "current";
+        games: GameResult[];
+        endedBy?: GameResult;
+    } | null>(null);
+
+    const showWinStreakDetails = (
+        entry: WinStreakLeaderboardEntry,
+        type: "longest" | "current",
+    ) => {
+        setSelectedWinStreak({
+            player: entry.player,
+            type,
+            games: entry[type],
+            endedBy: type === "longest" ? entry.longestEndedBy : undefined,
+        });
+        winStreakModalRef.current?.showModal();
+    };
 
     const toggleHighlight = (player: string) => setHighlightedPlayer(
         highlightedPlayer === player ? null : player
@@ -403,6 +425,74 @@ export const Home: React.FC<HomeProps> = ({
                                     className="mx-3 mb-3 font-extralight"
                                 >
                                     N/A
+                                </p>
+                            )
+                    }
+                </div>
+            </div>
+            <div
+                className="card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+            >
+                <div className="card-body p-0">
+                    <h2 className="card-title ml-3 mt-3">
+                        Win Streak Leaderboard (All Time)
+                    </h2>
+                    {
+                        winStreakLeaderboardData.length > 0
+                            ? (
+                                <>
+                                    <p className="mx-3 text-sm font-light">
+                                        Players with a longest streak of at least {MIN_WIN_STREAK_LENGTH} wins.
+                                    </p>
+                                    <div className="overflow-x-auto">
+                                        <table className="table">
+                                            <thead>
+                                                <tr>
+                                                    <th>PLAYER</th>
+                                                    <th>LONGEST</th>
+                                                    <th>CURRENT</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {winStreakLeaderboardData.map((entry) => (
+                                                    <tr key={entry.player}>
+                                                        <th>{entry.player}</th>
+                                                        <td>
+                                                            <div className="flex items-center gap-1">
+                                                                <span>{entry.longest.length}</span>
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-ghost btn-xs"
+                                                                    aria-label={`Details for ${entry.player}'s longest winning streak`}
+                                                                    onClick={() => showWinStreakDetails(entry, "longest")}
+                                                                >
+                                                                    Details
+                                                                </button>
+                                                            </div>
+                                                        </td>
+                                                        <td>
+                                                            <div className="flex items-center gap-1">
+                                                                <span>{entry.current.length}</span>
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-ghost btn-xs"
+                                                                    aria-label={`Details for ${entry.player}'s current winning streak`}
+                                                                    onClick={() => showWinStreakDetails(entry, "current")}
+                                                                >
+                                                                    Details
+                                                                </button>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </>
+                            )
+                            : (
+                                <p className="mx-3 mb-3 font-extralight">
+                                    No players have reached a {MIN_WIN_STREAK_LENGTH}-game winning streak yet.
                                 </p>
                             )
                     }
@@ -1020,6 +1110,62 @@ export const Home: React.FC<HomeProps> = ({
                     }
                 </div>
             </div>
+            <dialog
+                ref={winStreakModalRef}
+                className="modal modal-bottom sm:modal-middle"
+            >
+                <div className="modal-backdrop bg-base-300"></div>
+                <div className="modal-box">
+                    <form method="dialog">
+                        <button
+                            className="btn btn-lg btn-circle btn-ghost absolute right-2 top-2"
+                            aria-label="Close win streak details"
+                        >
+                            ✕
+                        </button>
+                    </form>
+                    <h3 className="font-bold text-lg">
+                        {selectedWinStreak?.player}&apos;s {selectedWinStreak?.type} winning streak
+                    </h3>
+                    {
+                        selectedWinStreak && selectedWinStreak.games.length > 0
+                            ? (
+                                <div className="overflow-x-auto mt-3">
+                                    <table className="table table-sm">
+                                        <thead>
+                                            <tr>
+                                                <th>DATE</th>
+                                                <th>PLAYERS</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {selectedWinStreak.games.map((game, index) => (
+                                                <tr key={`${game.end}-${index}`}>
+                                                    <td>{new Date(game.end).toLocaleDateString()}</td>
+                                                    <td>{getGameHistoryData([game])[0].players}</td>
+                                                </tr>
+                                            ))}
+                                            {selectedWinStreak.endedBy && (
+                                                <tr className="bg-warning/25 font-semibold">
+                                                    <td>{new Date(selectedWinStreak.endedBy.end).toLocaleDateString()}</td>
+                                                    <td>
+                                                        Streak ended by:{" "}
+                                                        {getGameHistoryData([selectedWinStreak.endedBy])[0].players}
+                                                    </td>
+                                                </tr>
+                                            )}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )
+                            : (
+                                <p className="py-4">
+                                    No active winning streak.
+                                </p>
+                            )
+                    }
+                </div>
+            </dialog>
             <dialog
                 ref={copiedModalRef}
                 className="modal modal-bottom sm:modal-middle"
