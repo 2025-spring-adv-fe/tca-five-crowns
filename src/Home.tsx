@@ -32,7 +32,6 @@ const FUN_FACTS = [
     { id: "worst-hands", label: "Worst Hands" },
     { id: "lowest-score", label: "Lowest Score" },
     { id: "score-distribution", label: "Score Distribution" },
-    { id: "games-by-month", label: "Games by Month" },
     { id: "all-games", label: "All Games" },
 ] as const;
 
