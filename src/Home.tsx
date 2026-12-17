@@ -437,6 +437,7 @@ export const Home: React.FC<HomeProps> = ({
                     <h2 className="card-title ml-3 mt-3">
                         Win Streak Leaderboard (All Time)
                     </h2>
+                    {highlightChip()}
                     {
                         winStreakLeaderboardData.length > 0
                             ? (
@@ -455,8 +456,13 @@ export const Home: React.FC<HomeProps> = ({
                                             </thead>
                                             <tbody>
                                                 {winStreakLeaderboardData.map((entry) => (
-                                                    <tr key={entry.player}>
-                                                        <th>{entry.player}</th>
+                                                    <tr
+                                                        key={entry.player}
+                                                        className="cursor-pointer"
+                                                        style={highlightStyle(entry.player)}
+                                                        onClick={() => toggleHighlight(entry.player)}
+                                                    >
+                                                        <td>{entry.player}</td>
                                                         <td>
                                                             <div className="flex items-center gap-1">
                                                                 <span>{entry.longest.length}</span>
@@ -464,7 +470,10 @@ export const Home: React.FC<HomeProps> = ({
                                                                     type="button"
                                                                     className="btn btn-ghost btn-xs"
                                                                     aria-label={`Details for ${entry.player}'s longest winning streak`}
-                                                                    onClick={() => showWinStreakDetails(entry, "longest")}
+                                                                    onClick={(event) => {
+                                                                        event.stopPropagation();
+                                                                        showWinStreakDetails(entry, "longest");
+                                                                    }}
                                                                 >
                                                                     Details
                                                                 </button>
@@ -477,7 +486,10 @@ export const Home: React.FC<HomeProps> = ({
                                                                     type="button"
                                                                     className="btn btn-ghost btn-xs"
                                                                     aria-label={`Details for ${entry.player}'s current winning streak`}
-                                                                    onClick={() => showWinStreakDetails(entry, "current")}
+                                                                    onClick={(event) => {
+                                                                        event.stopPropagation();
+                                                                        showWinStreakDetails(entry, "current");
+                                                                    }}
                                                                 >
                                                                     Details
                                                                 </button>
