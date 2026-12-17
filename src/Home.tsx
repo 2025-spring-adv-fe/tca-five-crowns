@@ -15,10 +15,39 @@ import {
     Legend,
 } from "chart.js";
 import "chartjs-adapter-date-fns";
+import localforage from "localforage";
 
 ChartJS.register(LineElement, BarElement, CategoryScale, TimeScale, LinearScale, PointElement, Tooltip, Legend);
 
 export const AppTitle = "5 👑 Companion";
+
+const FUN_FACTS = [
+    { id: "general", label: "General" },
+    { id: "games-played-trend", label: "Games Played Trend" },
+    { id: "wl-leaderboard", label: "W/L Leaderboard" },
+    { id: "win-streak-leaderboard", label: "Win Streak Leaderboard" },
+    { id: "avg-score-leaderboard", label: "Avg Score Leaderboard" },
+    { id: "go-outs-leaderboard", label: '"Go Outs" Leaderboard' },
+    { id: "game-durations", label: "Game Durations" },
+    { id: "worst-hands", label: "Worst Hands" },
+    { id: "lowest-score", label: "Lowest Score" },
+    { id: "score-distribution", label: "Score Distribution" },
+    { id: "games-by-month", label: "Games by Month" },
+    { id: "all-games", label: "All Games" },
+] as const;
+
+type FunFactId = typeof FUN_FACTS[number]["id"];
+
+const normalizeFunFactIds = (stored: unknown, defaults: FunFactId[]): FunFactId[] => {
+    const validIds = new Set<string>(FUN_FACTS.map(fact => fact.id));
+    const savedIds = Array.isArray(stored)
+        ? stored.filter((id): id is FunFactId => typeof id === "string" && validIds.has(id))
+        : [];
+    return [
+        ...new Set(savedIds),
+        ...defaults.filter(id => !savedIds.includes(id)),
+    ];
+};
 
 interface HomeProps {
     leaderboardData: RankedLeaderboardEntry[];
@@ -83,6 +112,13 @@ export const Home: React.FC<HomeProps> = ({
         });
         winStreakModalRef.current?.showModal();
     };
+    const [funFactsNavOpen, setFunFactsNavOpen] = useState(false);
+    const [hiddenFunFacts, setHiddenFunFacts] = useState<FunFactId[]>([]);
+    const [funFactsOrder, setFunFactsOrder] = useState<FunFactId[]>(
+        FUN_FACTS.map(fact => fact.id)
+    );
+    const [funFactsLoaded, setFunFactsLoaded] = useState(false);
+    const [restoredFunFact, setRestoredFunFact] = useState<FunFactId | null>(null);
 
     const toggleHighlight = (player: string) => setHighlightedPlayer(
         highlightedPlayer === player ? null : player
@@ -120,6 +156,101 @@ export const Home: React.FC<HomeProps> = ({
     // Use a react hook for button navigation...
     const nav = useNavigate();
 
+    useEffect(() => {
+        let ignore = false;
+        const loadFunFactPreferences = async () => {
+            try {
+                const [savedHidden, savedOrder] = await Promise.all([
+                    localforage.getItem<unknown>("hiddenFunFacts"),
+                    localforage.getItem<unknown>("funFactsOrder"),
+                ]);
+                if (!ignore) {
+                    setHiddenFunFacts(normalizeFunFactIds(savedHidden, []));
+                    setFunFactsOrder(normalizeFunFactIds(
+                        savedOrder,
+                        FUN_FACTS.map(fact => fact.id),
+                    ));
+                }
+            } catch (error) {
+                console.error("Failed to load fun fact preferences.", error);
+            } finally {
+                if (!ignore) {
+                    setFunFactsLoaded(true);
+                }
+            }
+        };
+        void loadFunFactPreferences();
+        return () => {
+            ignore = true;
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!funFactsLoaded) return;
+        void Promise.all([
+            localforage.setItem("hiddenFunFacts", hiddenFunFacts),
+            localforage.setItem("funFactsOrder", funFactsOrder),
+        ]).catch(error => {
+            console.error("Failed to save fun fact preferences.", error);
+        });
+    }, [funFactsLoaded, hiddenFunFacts, funFactsOrder]);
+
+    const scrollToFunFactsSection = (id: string) => {
+        document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+        setFunFactsNavOpen(false);
+    };
+
+    useEffect(() => {
+        if (!restoredFunFact || hiddenFunFacts.includes(restoredFunFact)) return;
+        document.getElementById(restoredFunFact)?.scrollIntoView({ behavior: "smooth", block: "start" });
+        setFunFactsNavOpen(false);
+        setRestoredFunFact(null);
+    }, [restoredFunFact, hiddenFunFacts]);
+
+    const hideFunFact = (id: FunFactId) => {
+        setHiddenFunFacts(current => current.includes(id) ? current : [...current, id]);
+    };
+
+    const showFunFact = (id: FunFactId) => {
+        setHiddenFunFacts(current => current.filter(hiddenId => hiddenId !== id));
+        setRestoredFunFact(id);
+    };
+
+    const moveFunFact = (id: FunFactId, delta: -1 | 1) => {
+        setFunFactsOrder(current => {
+            const visibleIds = current.filter(factId => !hiddenFunFacts.includes(factId));
+            const index = visibleIds.indexOf(id);
+            const nextIndex = index + delta;
+            if (index < 0 || nextIndex < 0 || nextIndex >= visibleIds.length) return current;
+            [visibleIds[index], visibleIds[nextIndex]] = [visibleIds[nextIndex], visibleIds[index]];
+            let visibleIndex = 0;
+            return current.map(factId => hiddenFunFacts.includes(factId)
+                ? factId
+                : visibleIds[visibleIndex++]
+            );
+        });
+    };
+
+    const orderedFunFacts = funFactsOrder
+        .map(id => FUN_FACTS.find(fact => fact.id === id))
+        .filter((fact): fact is typeof FUN_FACTS[number] => fact !== undefined);
+    const visibleFunFacts = orderedFunFacts.filter(fact => !hiddenFunFacts.includes(fact.id));
+    const hiddenFunFactItems = orderedFunFacts.filter(fact => hiddenFunFacts.includes(fact.id));
+
+    const hideFunFactButton = (id: FunFactId, label: string, extraClassName = "") => (
+        <button
+            type="button"
+            className={`btn btn-ghost btn-xs fun-fact-hide ${extraClassName}`.trim()}
+            aria-label={`Hide ${label}`}
+            title={`Hide ${label}`}
+            onClick={() => hideFunFact(id)}
+        >
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" className="size-5">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.2A10.7 10.7 0 0112 5c5.2 0 9 4.5 10 7-.4 1.1-1.3 2.5-2.7 3.7M6.2 6.2C3.9 7.7 2.5 10 2 12c1 2.5 4.8 7 10 7 1.4 0 2.7-.3 3.8-.9" />
+            </svg>
+        </button>
+    );
+
     return (
         <>
             <button
@@ -139,17 +270,25 @@ export const Home: React.FC<HomeProps> = ({
                         : `Fun Facts Last ${statRangeLookback}`
                 }
             </div>
+            <div className="fun-facts-content">
             <div
-                className="card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+                id="general"
+                style={{ order: funFactsOrder.indexOf("general") }}
+                hidden={hiddenFunFacts.includes("general")}
+                className="card fun-fact-card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+
             >
                 <div
                     className="card-body p-0"
                 >
-                    <h2
-                        className="card-title ml-3 mt-3"
-                    >
-                        General
-                    </h2>
+                    <div className="flex items-center justify-between gap-2">
+                        <h2
+                            className="card-title ml-3 mt-3"
+                        >
+                            General
+                        </h2>
+                        {hideFunFactButton("general", 'General')}
+                    </div>
                     <div
                         className="overflow-x-auto"
                     >
@@ -195,16 +334,23 @@ export const Home: React.FC<HomeProps> = ({
                 </div>
             </div>
             <div
-                className="card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+                id="games-played-trend"
+                style={{ order: funFactsOrder.indexOf("games-played-trend") }}
+                hidden={hiddenFunFacts.includes("games-played-trend")}
+                className="card fun-fact-card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+
             >
                 <div
                     className="card-body p-0"
                 >
-                    <h2
-                        className="card-title ml-3 mt-3"
-                    >
-                        Games Played Trend
-                    </h2>
+                    <div className="flex items-center justify-between gap-2">
+                        <h2
+                            className="card-title ml-3 mt-3"
+                        >
+                            Games Played Trend
+                        </h2>
+                        {hideFunFactButton("games-played-trend", 'Games Played Trend')}
+                    </div>
                     <div
                         className="overflow-x-auto"
                     >
@@ -340,16 +486,23 @@ export const Home: React.FC<HomeProps> = ({
                 </div>
             </div>
             <div
-                className="card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+                id="wl-leaderboard"
+                style={{ order: funFactsOrder.indexOf("wl-leaderboard") }}
+                hidden={hiddenFunFacts.includes("wl-leaderboard")}
+                className="card fun-fact-card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+
             >
                 <div
                     className="card-body p-0"
                 >
-                    <h2
-                        className="card-title ml-3 mt-3"
-                    >
-                        W/L Leaderboard
-                    </h2>
+                    <div className="flex items-center justify-between gap-2">
+                        <h2
+                            className="card-title ml-3 mt-3"
+                        >
+                            W/L Leaderboard
+                        </h2>
+                        {hideFunFactButton("wl-leaderboard", 'W/L Leaderboard')}
+                    </div>
                     {highlightChip()}
                     {
                         leaderboardData.length > 0
@@ -431,12 +584,18 @@ export const Home: React.FC<HomeProps> = ({
                 </div>
             </div>
             <div
-                className="card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+                id="win-streak-leaderboard"
+                style={{ order: funFactsOrder.indexOf("win-streak-leaderboard") }}
+                hidden={hiddenFunFacts.includes("win-streak-leaderboard")}
+                className="card fun-fact-card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
             >
                 <div className="card-body p-0">
-                    <h2 className="card-title ml-3 mt-3">
-                        Win Streak Leaderboard (All Time)
-                    </h2>
+                    <div className="flex items-center justify-between gap-2">
+                        <h2 className="card-title ml-3 mt-3">
+                            Win Streak Leaderboard (All Time)
+                        </h2>
+                        {hideFunFactButton("win-streak-leaderboard", "Win Streak Leaderboard (All Time)")}
+                    </div>
                     {highlightChip()}
                     {
                         winStreakLeaderboardData.length > 0
@@ -511,16 +670,22 @@ export const Home: React.FC<HomeProps> = ({
                 </div>
             </div>
             <div
-                className="card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+                id="avg-score-leaderboard"
+                style={{ order: funFactsOrder.indexOf("avg-score-leaderboard") }}
+                hidden={hiddenFunFacts.includes("avg-score-leaderboard")}
+                className="card fun-fact-card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
             >
                 <div
                     className="card-body p-0"
                 >
-                    <h2
-                        className="card-title ml-3 mt-3"
-                    >
-                        Avg Score Leaderboard
-                    </h2>
+                    <div className="flex items-center justify-between gap-2">
+                        <h2
+                            className="card-title ml-3 mt-3"
+                        >
+                            Avg Score Leaderboard
+                        </h2>
+                        {hideFunFactButton("avg-score-leaderboard", 'Avg Score Leaderboard')}
+                    </div>
                     {highlightChip()}
                     {
                         avgScoreLeaderboardData.length > 0
@@ -585,16 +750,23 @@ export const Home: React.FC<HomeProps> = ({
                 </div>
             </div>
             <div
-                className="card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+                id="go-outs-leaderboard"
+                style={{ order: funFactsOrder.indexOf("go-outs-leaderboard") }}
+                hidden={hiddenFunFacts.includes("go-outs-leaderboard")}
+                className="card fun-fact-card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+
             >
                 <div
                     className="card-body p-0"
                 >
-                    <h2
-                        className="card-title ml-3 mt-3"
-                    >
-                        "Go Outs" Leaderboard
-                    </h2>
+                    <div className="flex items-center justify-between gap-2">
+                        <h2
+                            className="card-title ml-3 mt-3"
+                        >
+                            "Go Outs" Leaderboard
+                        </h2>
+                        {hideFunFactButton("go-outs-leaderboard", '"Go Outs" Leaderboard')}
+                    </div>
                     {highlightChip()}
                     {
                         goOutsLeaderboardData.length > 0
@@ -659,16 +831,23 @@ export const Home: React.FC<HomeProps> = ({
                 </div>
             </div>
             <div
-                className="card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+                id="game-durations"
+                style={{ order: funFactsOrder.indexOf("game-durations") }}
+                hidden={hiddenFunFacts.includes("game-durations")}
+                className="card fun-fact-card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+
             >
                 <div
                     className="card-body p-0"
                 >
-                    <h2
-                        className="card-title ml-3 mt-3"
-                    >
-                        Game Durations
-                    </h2>
+                    <div className="flex items-center justify-between gap-2">
+                        <h2
+                            className="card-title ml-3 mt-3"
+                        >
+                            Game Durations
+                        </h2>
+                        {hideFunFactButton("game-durations", 'Game Durations')}
+                    </div>
                     {
                         gameDurationData.length > 0
                             ? (
@@ -723,16 +902,23 @@ export const Home: React.FC<HomeProps> = ({
                 </div>
             </div>
             <div
-                className="card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+                id="worst-hands"
+                style={{ order: funFactsOrder.indexOf("worst-hands") }}
+                hidden={hiddenFunFacts.includes("worst-hands")}
+                className="card fun-fact-card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+
             >
                 <div
                     className="card-body p-0"
                 >
-                    <h2
-                        className="card-title ml-3 mt-3"
-                    >
-                        Worst Hands
-                    </h2>
+                    <div className="flex items-center justify-between gap-2">
+                        <h2
+                            className="card-title ml-3 mt-3"
+                        >
+                            Worst Hands
+                        </h2>
+                        {hideFunFactButton("worst-hands", 'Worst Hands')}
+                    </div>
                     {highlightChip()}
                     {
                         highestSingleHandScoreLeaderboardData.length > 0
@@ -800,16 +986,23 @@ export const Home: React.FC<HomeProps> = ({
                 </div>
             </div>
             <div
-                className="card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+                id="lowest-score"
+                style={{ order: funFactsOrder.indexOf("lowest-score") }}
+                hidden={hiddenFunFacts.includes("lowest-score")}
+                className="card fun-fact-card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+
             >
                 <div
                     className="card-body p-0"
                 >
-                    <h2
-                        className="card-title ml-3 mt-3"
-                    >
-                        Lowest Score
-                    </h2>
+                    <div className="flex items-center justify-between gap-2">
+                        <h2
+                            className="card-title ml-3 mt-3"
+                        >
+                            Lowest Score
+                        </h2>
+                        {hideFunFactButton("lowest-score", 'Lowest Score')}
+                    </div>
                     {
                         lowestScoreAllTimeData.playersWithDates.length > 0
                             ? (
@@ -841,16 +1034,23 @@ export const Home: React.FC<HomeProps> = ({
                 </div>
             </div>
             <div
-                className="card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+                id="score-distribution"
+                style={{ order: funFactsOrder.indexOf("score-distribution") }}
+                hidden={hiddenFunFacts.includes("score-distribution")}
+                className="card fun-fact-card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+
             >
                 <div
                     className="card-body p-0"
                 >
-                    <h2
-                        className="card-title ml-3 mt-3"
-                    >
-                        Score Distribution
-                    </h2>
+                    <div className="flex items-center justify-between gap-2">
+                        <h2
+                            className="card-title ml-3 mt-3"
+                        >
+                            Score Distribution
+                        </h2>
+                        {hideFunFactButton("score-distribution", 'Score Distribution')}
+                    </div>
                     <div
                         className="overflow-x-auto"
                     >
@@ -930,16 +1130,23 @@ export const Home: React.FC<HomeProps> = ({
                 </div>
             </div>
             {/* <div
-                className="card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+                id="games-by-month"
+                style={{ order: funFactsOrder.indexOf("games-by-month") }}
+                hidden={hiddenFunFacts.includes("games-by-month")}
+                className="card fun-fact-card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+
             >
                 <div
                     className="card-body p-0"
                 >
-                    <h2
-                        className="card-title ml-3 mt-3"
-                    >
-                        Games by Month
-                    </h2>
+                    <div className="flex items-center justify-between gap-2">
+                        <h2
+                            className="card-title ml-3 mt-3"
+                        >
+                            Games by Month
+                        </h2>
+                        {hideFunFactButton("games-by-month", 'Games by Month')}
+                    </div>
                     {
                         leaderboardData.length > 0 
                             ? (
@@ -991,7 +1198,11 @@ export const Home: React.FC<HomeProps> = ({
                 </div>
             </div> */}
             <div
-                className="card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+                id="all-games"
+                style={{ order: funFactsOrder.indexOf("all-games") }}
+                hidden={hiddenFunFacts.includes("all-games")}
+                className="card fun-fact-card w-full bg-base-100 card-md shadow-lg mt-4 border-t-4 border-secondary"
+
             >
                 <div
                     className="card-body p-0"
@@ -1018,6 +1229,7 @@ export const Home: React.FC<HomeProps> = ({
                                 </svg>
                             )
                         }
+                        {hideFunFactButton("all-games", "Game History", "ml-auto")}
                     </div>
                     {
                         allGames.length > 0
@@ -1121,6 +1333,7 @@ export const Home: React.FC<HomeProps> = ({
                             )
                     }
                 </div>
+            </div>
             </div>
             <dialog
                 ref={winStreakModalRef}
@@ -1285,6 +1498,102 @@ export const Home: React.FC<HomeProps> = ({
                     </div>
                 </div>
             </dialog>
+
+            <nav
+                className="fun-facts-nav"
+                aria-label="Fun facts navigation"
+                onKeyDown={event => {
+                    if (event.key === "Escape") {
+                        setFunFactsNavOpen(false);
+                    }
+                }}
+            >
+                <div
+                    id="fun-facts-nav-menu"
+                    className="fun-facts-nav-menu"
+                    hidden={!funFactsNavOpen}
+                >
+                    <div className="fun-facts-nav-heading">Fun facts</div>
+                    {visibleFunFacts.map((fact, index) => (
+                        <div key={fact.id} className="fun-facts-nav-row">
+                            <button
+                                type="button"
+                                className="btn btn-sm fun-facts-nav-item"
+                                onClick={() => scrollToFunFactsSection(fact.id)}
+                            >
+                                <span className="badge badge-sm fun-facts-nav-number">{index + 1}</span>
+                                {fact.label}
+                            </button>
+                            <div className="fun-facts-nav-reorder">
+                                <button
+                                    type="button"
+                                    className="btn btn-ghost btn-xs"
+                                    aria-label={`Move ${fact.label} up`}
+                                    title="Move up"
+                                    disabled={index === 0}
+                                    onClick={() => moveFunFact(fact.id, -1)}
+                                >
+                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="size-4">
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="m5 15 7-7 7 7" />
+                                    </svg>
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn btn-ghost btn-xs"
+                                    aria-label={`Move ${fact.label} down`}
+                                    title="Move down"
+                                    disabled={index === visibleFunFacts.length - 1}
+                                    onClick={() => moveFunFact(fact.id, 1)}
+                                >
+                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="size-4">
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="m19 9-7 7-7-7" />
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+                    ))}
+                    {hiddenFunFactItems.length > 0 && (
+                        <>
+                            <div className="fun-facts-nav-heading fun-facts-hidden-heading">Hidden · tap eye to show</div>
+                            {hiddenFunFactItems.map(fact => (
+                                <button
+                                    key={fact.id}
+                                    type="button"
+                                    className="btn btn-sm fun-facts-nav-item fun-facts-hidden-item"
+                                    aria-label={`Show ${fact.label}`}
+                                    title={`Show ${fact.label}`}
+                                    onClick={() => showFunFact(fact.id)}
+                                >
+                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" className="size-5">
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M2.5 12s3.4-7 9.5-7 9.5 7 9.5 7-3.4 7-9.5 7-9.5-7-9.5-7Z" />
+                                        <circle cx="12" cy="12" r="2.5" />
+                                    </svg>
+                                    {fact.label}
+                                </button>
+                            ))}
+                        </>
+                    )}
+                </div>
+                <button
+                    type="button"
+                    className="btn btn-secondary btn-circle shadow-lg"
+                    aria-label={funFactsNavOpen ? "Close fun facts navigation" : "Open fun facts navigation"}
+                    aria-expanded={funFactsNavOpen}
+                    aria-controls="fun-facts-nav-menu"
+                    title="Fun facts navigation"
+                    onClick={() => setFunFactsNavOpen(open => !open)}
+                >
+                    {funFactsNavOpen ? (
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor" className="size-6">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+                        </svg>
+                    ) : (
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="size-6">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 5.25h16.5m-16.5 6h16.5m-16.5 6h16.5" />
+                        </svg>
+                    )}
+                </button>
+            </nav>
         </>
     );
 };
